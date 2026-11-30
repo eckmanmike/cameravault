@@ -269,7 +269,7 @@
     <span class="setup-banner-arrow">›</span>
   </div>
   <div class="search-wrap" id="search-wrap" style="display:none">
-    <input class="search-input" id="search-input" placeholder="Search make, model, year…" autocomplete="off" />
+    <input class="search-input" id="search-input" placeholder="Search all fields…" autocomplete="off" />
   </div>
   <div class="sort-bar" id="sort-bar" style="display:none">
     <button class="sort-chip active" data-sort="added">Recently Added</button>
@@ -618,6 +618,10 @@ function connectFirebase(cfg) {
     setSyncState('syncing');
     _initialSync = true; // flag first onValue as needing full photo resolution
     dbg('connectFirebase called, _initialSync=true');
+    // Always hide setup banner when Firebase connects — handles edge cases
+    // where unlockApp ran before savedCfg was confirmed valid
+    const _banner = document.getElementById('setup-banner');
+    if (_banner) _banner.style.display = 'none';
 
     // Ensure auth is established before starting listeners —
     // without this, /photos reads fail silently on mobile Chrome
@@ -805,6 +809,26 @@ function sortCameras(list) {
   });
 }
 
+// ── Whole-record, multi-word search (identical in mobile + desktop) ──
+// Every word typed must appear somewhere in the record (any field, any order).
+// Skips photos (huge base64), IDs, and timestamps (numeric noise = false matches).
+const SEARCH_SKIP_FIELDS = new Set(['id','photo','photos','added','updated','soldDate']);
+function searchTerms(text) {
+  return (text || '').toLowerCase().split(/\s+/).filter(Boolean);
+}
+function cameraMatchesSearch(cam, terms) {
+  if (!terms.length) return true;
+  const parts = [];
+  for (const key in cam) {
+    if (SEARCH_SKIP_FIELDS.has(key)) continue;
+    const v = cam[key];
+    if (v == null || typeof v === 'object' || typeof v === 'boolean') continue;
+    parts.push(String(v).toLowerCase());
+  }
+  const haystack = parts.join(' ');
+  return terms.every(t => haystack.includes(t));
+}
+
 function renderGallery(filter = '') {
   const grid   = document.getElementById('gallery-grid');
   const list   = document.getElementById('camera-list');
@@ -813,11 +837,9 @@ function renderGallery(filter = '') {
   const stats  = document.getElementById('gallery-stats');
   const sortBar = document.getElementById('sort-bar');
 
-  const filtered = filter
-    ? cameras.filter(c => {
-        const q = filter.toLowerCase();
-        return ['make','model','year','type','format'].some(k => (c[k]||'').toString().toLowerCase().includes(q));
-      })
+  const terms = searchTerms(filter);
+  const filtered = terms.length
+    ? cameras.filter(c => cameraMatchesSearch(c, terms))
     : cameras;
 
   const total = cameras.length;
