@@ -603,6 +603,17 @@ function setSyncState(state) {
 // photosRef points to /photos node
 let photosRef = null;
 
+// Never treat photos that were not loaded as "no photos": saving that would erase them.
+async function ensurePhotos(cam){
+  if(!photosRef) return true;
+  if(!cam._photosMissing && ('photos' in cam || 'photo' in cam)) return true;
+  try{
+    const pd=(await photosRef.child(cam.id).get()).val();
+    cam.photos=pd?.photos||[]; cam.photo=pd?.photo||null; delete cam._photosMissing;
+    return true;
+  }catch(e){ return false; }
+}
+
 function connectFirebase(cfg) {
   cfg = cfg || loadCfg();
   if (!cfg || !cfg.databaseURL) return false;
@@ -649,7 +660,7 @@ function connectFirebase(cfg) {
         const resolved = await Promise.all(metaList.map(async meta => {
           // In-memory hit — same updated timestamp means nothing changed, reuse immediately
           const existing = inMemory[meta.id];
-          if (existing && existing.updated === meta.updated) {
+          if (existing && !existing._photosMissing && existing.updated === meta.updated) {
             return existing;
           }
           // Check IndexedDB cache next
@@ -670,7 +681,7 @@ function connectFirebase(cfg) {
             } catch(e) {}
             return { ...meta, photos, photo };
           } catch(e) {
-            return { ...meta, photos: [], photo: null };
+            return { ...meta, photos: [], photo: null, _photosMissing: true };
           }
         }));
         const withPhotos = resolved.filter(c=>c.photos?.length||c.photo).length;
@@ -750,14 +761,6 @@ function connectFirebaseFromSetup() {
   saveCfg(cfg);
   const ok = connectFirebase(cfg);
   if (ok) {
-    // Upload existing local cameras to Firebase
-    cameras.forEach(cam => {
-    const { photos, photo, ...meta } = cam;
-    firebaseDb.ref().update({
-      [`/cameras/${cam.id}`]: meta,
-      [`/photos/${cam.id}`]: { id: cam.id, updated: cam.updated||Date.now(), photos: photos||[], photo: photo||null },
-    });
-  });
     showToast('Connected! Syncing…');
     showScreen('screen-gallery');
   } else {
@@ -1013,20 +1016,23 @@ function initDetailSwipe(photos) {
   }, {passive:true});
 }
 
-function editCamera(id) {
+async function editCamera(id) {
   const cam = cameras.find(c => c.id === id);
   if (!cam) return;
+  if (!await ensurePhotos(cam)) { showToast("Couldn't load photos. Try again."); return; }
   editingId = id; currentTranscript='';
   currentPhotos = (cam.photos && cam.photos.length) ? [...cam.photos] : (cam.photo ? [cam.photo] : []);
   currentPhotoIndex = 0;
   document.getElementById('add-title').textContent = 'Edit Camera';
+  const condSel = document.getElementById('f-condition');
+  if (cam.condition && ![...condSel.options].some(o => o.value === cam.condition)) condSel.add(new Option(cam.condition, cam.condition));
+  initDropdowns(cam.format||'', cam.type||'');
   ['make','model','year','condition','format','type','serial','value','lens','mount','country','notes'].forEach(k => {
     document.getElementById('f-'+k).value = cam[k]||'';
   });
   updatePhotoZone();
   resetTranscriptUI();
   updateVoiceModeBadge();
-  initDropdowns(cam.format||'', cam.type||'');
   showScreen('screen-add');
 }
 
@@ -1065,6 +1071,7 @@ async function saveCamera() {
   const rawType   = document.getElementById('f-type').value;
 
   const cam = {
+    ...(editingId ? cameras.find(c=>c.id===editingId) : null), // keep fields the form doesn't show (sold, etc.)
     id: editingId || (Date.now().toString(36)+Math.random().toString(36).slice(2)),
     make, model,
     year:    document.getElementById('f-year').value.trim(),
@@ -1082,6 +1089,8 @@ async function saveCamera() {
     added:   editingId ? (cameras.find(c=>c.id===editingId)?.added||Date.now()) : Date.now(),
     updated: Date.now(),
   };
+
+  delete cam._photosMissing;
 
   _savingCamera = true;
   const saveBtn = document.querySelector('.save-btn');
@@ -1104,23 +1113,11 @@ async function saveCamera() {
       try { await PhotoCache.put({ id: cam.id, updated: cam.updated, photos: photos||[], photo: photo||null, _full: cam }); } catch(e) {}
       setSyncState('synced');
     } catch(firebaseErr) {
-      console.warn('Firebase write failed, retrying without photos:', firebaseErr.message);
-      const { photos, photo, ...meta } = cam;
-      try {
-        await firebaseDb.ref().update({
-          [`/cameras/${cam.id}`]: meta,
-          [`/photos/${cam.id}`]: { id: cam.id, updated: cam.updated, photos: [], photo: null },
-        });
-        setSyncState('synced');
-        showToast('Saved — photo stored locally only (too large for sync)');
-        cam.photos = []; cam.photo = null;
-      } catch(retryErr) {
-        setSyncState('error');
-        const msg = retryErr.message || 'unknown error';
-        showToast('❌ Save failed — please try again. (' + msg + ')');
-        console.error('Firebase write failed after retry:', retryErr);
-        return;
-      }
+      // Do not retry without photos: that overwrote the stored ones.
+      setSyncState('error');
+      showToast('❌ Save failed. Please try again.');
+      console.error('Firebase write failed:', firebaseErr);
+      return;
     }
 
     // Don't manually update cameras[] or call renderGallery() here —
@@ -1558,6 +1555,7 @@ function buildSelectOptions(selectId, defaults, customList, currentValue) {
   const sel = document.getElementById(selectId);
   if (!sel) return;
   const all = [...defaults, ...customList.filter(v => !defaults.includes(v))];
+  if (currentValue && !all.includes(currentValue)) all.push(currentValue); // e.g. added on another device
   sel.innerHTML = '<option value="">Select…</option>'
     + all.map(v => `<option${currentValue===v?' selected':''}>${v}</option>`).join('')
     + '<option value="__add_new__">＋ Add new…</option>';
