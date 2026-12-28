@@ -43,7 +43,6 @@
     .setup-banner-arrow{font-size:14px;color:var(--gold)}
     /* gallery */
     .gallery-scroll{flex:1;overflow-y:auto;padding:16px;-webkit-overflow-scrolling:touch}
-    .gallery-stats{font-size:12px;color:var(--text3);margin-bottom:14px;padding-left:2px}
     .gallery-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
     .camera-card{background:var(--bg2);border:1px solid rgba(255,255,255,.06);border-radius:var(--radius);overflow:hidden;cursor:pointer;transition:transform .15s,border-color .15s;position:relative}
     .camera-card:active{transform:scale(.97)}
@@ -100,7 +99,7 @@
     .detail-make{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--gold);margin-bottom:4px}
     .detail-model{font-family:'Bebas Neue',sans-serif;font-size:28px;color:var(--text);line-height:1.2;margin-bottom:6px;letter-spacing:1px}
     .detail-meta{display:flex;gap:10px;align-items:center;margin-bottom:20px;flex-wrap:wrap}
-    .detail-pill{font-size:12px;padding:4px 10px;border-radius:20px;background:var(--bg3);color:var(--text2);border:1px solid rgba(255,255,255,.07)}
+    .detail-pill{font-size:10px;padding:3px 7px;border-radius:20px;background:var(--bg3);color:var(--text2);border:1px solid rgba(255,255,255,.07)}
     .detail-section{margin-bottom:20px}
     .detail-section-title{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--text3);margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.05)}
     .detail-row{display:flex;justify-content:space-between;align-items:flex-start;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.03);gap:16px}
@@ -130,8 +129,9 @@
     .connect-btn{width:100%;padding:14px;background:var(--gold);color:#111;font-family:'DM Sans',sans-serif;font-size:15px;font-weight:500;border:none;border-radius:var(--radius);cursor:pointer;margin-top:4px}
     .skip-btn{width:100%;padding:12px;background:transparent;color:var(--text3);font-family:'DM Sans',sans-serif;font-size:14px;border:1px solid rgba(255,255,255,.08);border-radius:var(--radius);cursor:pointer;margin-top:10px;margin-bottom:40px}
     /* search */
-    .search-wrap{padding:10px 16px;background:var(--bg);border-bottom:1px solid rgba(255,255,255,.05)}
-    .search-input{width:100%;background:var(--bg3);border:1px solid rgba(255,255,255,.08);border-radius:20px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:14px;padding:9px 16px;outline:none}
+    .search-wrap{position:relative;padding:10px 16px;background:var(--bg);border-bottom:1px solid rgba(255,255,255,.05)}
+    .search-input{width:100%;background:var(--bg3);border:1px solid rgba(255,255,255,.08);border-radius:20px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:14px;padding:9px 44px 9px 16px;outline:none}
+    .search-clear{position:absolute;right:20px;top:50%;transform:translateY(-50%);width:34px;height:34px;background:none;border:none;color:var(--text2);font-size:15px;cursor:pointer}
     .search-input::placeholder{color:var(--text3)}
     .waveform{height:32px;display:flex;align-items:center;gap:3px}
     .wave-bar{width:3px;background:var(--gold);border-radius:2px;opacity:.6;height:4px;transition:height .1s}
@@ -171,7 +171,8 @@
     .detail-photo-thumb.active{border-color:var(--gold);opacity:1}
     .detail-photo-counter{position:absolute;bottom:10px;right:10px;background:rgba(17,16,16,.7);color:var(--text2);font-size:11px;padding:3px 8px;border-radius:20px;pointer-events:none}
     /* ── view toggle ── */
-    .view-toggle{width:38px;height:38px;background:var(--bg3);border:1px solid rgba(255,255,255,.07);border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;color:var(--text2);transition:background .15s}
+    .view-toggle{height:38px;padding:0 14px;background:var(--bg3);border:1px solid rgba(255,255,255,.07);border-radius:19px;display:flex;align-items:center;gap:7px;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);transition:background .15s}
+    .view-toggle svg{width:16px;height:16px;fill:currentColor;color:var(--gold)}
     .view-toggle:active{background:var(--bg4)}
     .gallery-thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
     .thumb-card{aspect-ratio:1;overflow:hidden;cursor:pointer;border-radius:6px;background:var(--bg2)}
@@ -254,33 +255,30 @@
   <div class="topbar">
     <div>
       <div class="topbar-logo">CameraVault</div>
-      <div class="topbar-sub">Film Camera Collection</div>
+      <div class="topbar-sub" id="gallery-stats"></div>
     </div>
     <div class="topbar-right">
       <div class="sync-dot" id="sync-dot" title="Sync status"></div>
-      <div class="icon-btn" id="btn-search-toggle">🔍</div>
-      <div class="view-toggle" id="btn-view-toggle" title="Toggle list/grid view">▤</div>
-      <div class="icon-btn" id="btn-export">📤</div>
-      <div class="icon-btn" id="btn-settings">⚙️</div>
+      <button type="button" class="view-toggle" id="btn-view-toggle"></button>
+      <div class="icon-btn" id="btn-settings" title="Settings" aria-label="Settings">☰</div>
     </div>
   </div>
   <div id="setup-banner" class="setup-banner" style="display:none" onclick="showScreen('screen-setup')">
     <span class="setup-banner-text">☁️ Tap to set up cloud sync with your PC</span>
     <span class="setup-banner-arrow">›</span>
   </div>
-  <div class="search-wrap" id="search-wrap" style="display:none">
+  <div class="search-wrap" id="search-wrap">
     <input class="search-input" id="search-input" placeholder="Search all fields…" autocomplete="off" />
+    <button type="button" class="search-clear" id="search-clear" aria-label="Clear search" style="display:none">✕</button>
   </div>
   <div class="sort-bar" id="sort-bar" style="display:none">
     <button class="sort-chip active" data-sort="added">Recently Added</button>
     <button class="sort-chip" data-sort="make">Make A–Z</button>
     <button class="sort-chip" data-sort="model">Model A–Z</button>
     <button class="sort-chip" data-sort="year">Year</button>
-    <button class="sort-chip" data-sort="value">Value</button>
     <button class="sort-chip" data-sort="condition">Condition</button>
   </div>
   <div class="gallery-scroll" id="gallery-scroll" style="display:none">
-    <div class="gallery-stats" id="gallery-stats"></div>
     <div class="gallery-grid" id="gallery-grid"></div>
     <div class="camera-list" id="camera-list" style="display:none"></div>
     <div class="gallery-thumbs" id="gallery-thumbs" style="display:none"></div>
@@ -298,9 +296,15 @@
 <div class="screen" id="screen-setup">
   <div class="topbar">
     <div class="back-btn" id="btn-setup-back">←</div>
-    <div><div class="topbar-logo">Cloud Sync Setup</div></div>
+    <div><div class="topbar-logo">Settings</div></div>
   </div>
   <div class="setup-scroll">
+    <div style="margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid rgba(255,255,255,.07)">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--text3);margin-bottom:12px">Backup</div>
+      <button type="button" id="btn-export" style="width:100%;background:var(--bg3);border:1px solid rgba(255,255,255,.1);color:var(--text);font-size:14px;padding:12px;border-radius:var(--radius);cursor:pointer;font-family:inherit">📤 Download CSV backup</button>
+      <div style="font-size:11px;color:var(--text3);margin-top:6px">A spreadsheet of camera details. Photos are not included.</div>
+    </div>
+
     <div class="setup-title">Connect to Firebase</div>
     <div class="setup-sub">Firebase is Google's free cloud database. Once connected, your PC web app and this phone app will share the same live database — changes on one appear instantly on the other.</div>
 
@@ -802,7 +806,6 @@ function sortCameras(list) {
       case 'make':  return (a.make||'').localeCompare(b.make||'');
       case 'model': return (a.model||'').localeCompare(b.model||'');
       case 'year':  return (b.year||0) - (a.year||0);
-      case 'value': return (Number(b.value)||0) - (Number(a.value)||0);
       case 'condition': {
         const o = {Excellent:0,Good:1,Fair:2,Poor:3};
         return (o[a.condition]??9) - (o[b.condition]??9);
@@ -832,7 +835,7 @@ function cameraMatchesSearch(cam, terms) {
   return terms.every(t => haystack.includes(t));
 }
 
-function renderGallery(filter = '') {
+function renderGallery(filter = document.getElementById('search-input').value.trim()) {
   const grid   = document.getElementById('gallery-grid');
   const list   = document.getElementById('camera-list');
   const empty  = document.getElementById('empty-state');
@@ -846,6 +849,8 @@ function renderGallery(filter = '') {
     : cameras;
 
   const total = cameras.length;
+  const noun = total === 1 ? 'camera' : 'cameras';
+  stats.textContent = terms.length ? `${filtered.length} / ${total} ${noun}` : `${total} ${noun}`;
 
   if (total === 0 || filtered.length === 0) {
     scroll.style.display = 'none';
@@ -858,8 +863,7 @@ function renderGallery(filter = '') {
 
   empty.style.display = 'none';
   scroll.style.display = 'block';
-  sortBar.style.display = viewMode === 'list' ? 'flex' : 'none';
-  stats.textContent = `${filtered.length} camera${filtered.length !== 1 ? 's' : ''}${filter ? ' found' : ' in collection'}`;
+  sortBar.style.display = 'flex';
 
   const sorted = sortCameras(filtered);
 
@@ -975,7 +979,7 @@ function openDetail(id) {
       <div class="detail-make">${cam.make||'Unknown Make'}</div>
       <div class="detail-model">${cam.model||'Unknown Model'}</div>
       <div class="detail-meta">
-        ${cam.condition?`<span class="card-condition ${cc}" style="position:static">${cam.condition}</span>`:''}
+        ${cam.condition?`<span class="card-condition ${cc}" style="position:static;border:1px solid transparent">${cam.condition}</span>`:''}
         ${cam.year?`<span class="detail-pill">${cam.year}</span>`:''}
         ${cam.format?`<span class="detail-pill">${cam.format}</span>`:''}
         ${cam.mount?`<span class="detail-pill">${cam.mount}</span>`:''}
@@ -1493,25 +1497,43 @@ function resetTranscriptUI() {
 }
 
 // ═══════════════ SEARCH ═══════════════
-document.getElementById('btn-search-toggle').addEventListener('click',()=>{
-  const w=document.getElementById('search-wrap');
-  const vis=w.style.display!=='none';
-  w.style.display=vis?'none':'block';
-  if(!vis) document.getElementById('search-input').focus();
-  else { document.getElementById('search-input').value=''; renderGallery(); }
-});
-document.getElementById('search-input').addEventListener('input',e=>renderGallery(e.target.value.trim()));
+const searchInput = document.getElementById('search-input');
+const searchClear = document.getElementById('search-clear');
+searchInput.addEventListener('input',()=>{ searchClear.style.display = searchInput.value ? 'block' : 'none'; renderGallery(); });
+searchClear.addEventListener('click',()=>{ searchInput.value=''; searchClear.style.display='none'; renderGallery(); searchInput.focus(); });
 
 // ═══════════════ EXPORT CSV ═══════════════
+// Every stored field goes in the CSV, including ones added later. Only the image data is left out.
+function buildCsv(list) {
+  const columns = [['make','Make'],['model','Model'],['year','Year'],['condition','Condition'],['format','Format'],['type','Type'],
+    ['serial','Serial'],['value','Value'],['lens','Lens'],['mount','Lens Mount'],['country','Country'],['notes','Notes'],
+    ['sold','Sold'],['soldDate','Sold Date'],['soldPrice','Sold Price'],['added','Added'],['updated','Updated'],['id','ID']];
+  const skip = new Set(['photo','photos','_photosMissing', ...columns.map(c=>c[0])]);
+  const extra = [...new Set(list.flatMap(c => Object.keys(c)))].filter(k => !skip.has(k)).sort();
+  const dates = new Set(['soldDate','added','updated']);
+  const pad = n => String(n).padStart(2,'0');
+  const cell = (cam, key) => {
+    let v = cam[key];
+    if (key === 'sold') v = v ? 'Yes' : 'No';
+    else if (dates.has(key) && v) { const d = new Date(Number(v)); v = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+    else if (v !== null && typeof v === 'object') v = JSON.stringify(v);
+    return v ?? '';
+  };
+  const photoCount = c => c._photosMissing || !('photos' in c || 'photo' in c) ? '' : (c.photos?.length || (c.photo ? 1 : 0));
+  const quote = v => `"${String(v).replace(/"/g,'""')}"`;
+  const head = [...columns.map(c=>c[1]), ...extra, 'Photo Count'];
+  const rows = list.map(cam => [...columns.map(c=>cell(cam,c[0])), ...extra.map(k=>cell(cam,k)), photoCount(cam)]);
+  return [head, ...rows].map(r => r.map(quote).join(',')).join('\r\n');
+}
+
 document.getElementById('btn-export').addEventListener('click',()=>{
   if(!cameras.length){showToast('No cameras to export');return;}
-  const h=['Make','Model','Year','Condition','Format','Type','Serial','Value','Lens','Notes','Added'];
-  const rows=cameras.map(c=>[c.make,c.model,c.year,c.condition,c.format,c.type,c.serial,c.value,c.lens,(c.notes||'').replace(/\n/g,' '),new Date(c.added).toLocaleDateString()].map(v=>`"${(v||'').toString().replace(/"/g,'""')}"`));
-  const csv=[h,...rows].map(r=>r.join(',')).join('\n');
-  const blob=new Blob([csv],{type:'text/csv'});
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');
-  a.href=url;a.download='cameravault-export.csv';a.click();URL.revokeObjectURL(url);
+  const today = new Date().toLocaleDateString('en-CA');
+  // The leading BOM makes Excel read accented and Japanese characters correctly
+  const blob = new Blob(['\ufeff' + buildCsv(cameras)],{type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download=`cameravault-backup-${today}.csv`; a.click(); URL.revokeObjectURL(url);
   showToast('CSV exported!');
 });
 
@@ -1732,15 +1754,29 @@ document.querySelector('.connect-btn').onclick=connectFirebaseFromSetup;
 
 // View toggle — cycles: grid → list → thumbs → compact
 const VIEW_MODES  = ['grid', 'list', 'thumbs', 'compact'];
-const VIEW_ICONS  = {grid:'▤', list:'⊞', thumbs:'⊟', compact:'⊜'};
-const VIEW_TITLES = {grid:'Standard grid', list:'List view', thumbs:'Thumbnails only', compact:'Compact 3-column'};
+const VIEW_ICONS  = {
+  grid: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>',
+  list: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="3" height="3" rx="1"/><rect x="6" y="1" width="9" height="3" rx="1"/><rect x="1" y="6.5" width="3" height="3" rx="1"/><rect x="6" y="6.5" width="9" height="3" rx="1"/><rect x="1" y="12" width="3" height="3" rx="1"/><rect x="6" y="12" width="9" height="3" rx="1"/></svg>',
+  thumbs: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="1" y="6" width="4" height="4" rx="1"/><rect x="1" y="11" width="4" height="4" rx="1"/><rect x="6" y="1" width="4" height="4" rx="1"/><rect x="6" y="6" width="4" height="4" rx="1"/><rect x="6" y="11" width="4" height="4" rx="1"/><rect x="11" y="1" width="4" height="4" rx="1"/><rect x="11" y="6" width="4" height="4" rx="1"/><rect x="11" y="11" width="4" height="4" rx="1"/></svg>',
+  compact: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="2" width="4" height="7" rx="1"/><rect x="1" y="11" width="4" height="2" rx="1"/><rect x="6" y="2" width="4" height="7" rx="1"/><rect x="6" y="11" width="4" height="2" rx="1"/><rect x="11" y="2" width="4" height="7" rx="1"/><rect x="11" y="11" width="4" height="2" rx="1"/></svg>',
+};
+const VIEW_LABELS = {grid:'Grid', list:'List', thumbs:'Photos', compact:'Compact'};
+const VIEW_KEY = 'cv_view_mode';
+
+function applyView() {
+  const btn = document.getElementById('btn-view-toggle');
+  btn.innerHTML = VIEW_ICONS[viewMode] + '<span>' + VIEW_LABELS[viewMode] + '</span>';
+  btn.title = VIEW_LABELS[viewMode] + ' view. Tap to change.';
+}
+
+try { const saved = localStorage.getItem(VIEW_KEY); if (VIEW_MODES.includes(saved)) viewMode = saved; } catch(e) {}
+applyView();
 
 document.getElementById('btn-view-toggle').onclick = function() {
-  const idx = VIEW_MODES.indexOf(viewMode);
-  viewMode = VIEW_MODES[(idx + 1) % VIEW_MODES.length];
-  this.textContent = VIEW_ICONS[viewMode] || '▤';
-  this.title = VIEW_TITLES[viewMode] || '';
-  renderGallery(document.getElementById('search-input').value || '');
+  viewMode = VIEW_MODES[(VIEW_MODES.indexOf(viewMode) + 1) % VIEW_MODES.length];
+  try { localStorage.setItem(VIEW_KEY, viewMode); } catch(e) {}
+  applyView();
+  renderGallery();
 };
 
 // Sort chips
@@ -1750,7 +1786,7 @@ document.getElementById('sort-bar').addEventListener('click', function(e) {
   currentSort = chip.dataset.sort;
   document.querySelectorAll('.sort-chip').forEach(c => c.classList.remove('active'));
   chip.classList.add('active');
-  renderGallery(document.getElementById('search-input').value || '');
+  renderGallery();
 });
 
 const savedCfg=loadCfg();
