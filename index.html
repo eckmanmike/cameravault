@@ -36,6 +36,11 @@
     .sync-dot.synced{background:var(--green)}
     .sync-dot.syncing{background:var(--gold);animation:blink .8s infinite}
     .sync-dot.error{background:var(--red)}
+    .sync-dot.offline{background:transparent;border:2px solid var(--red)}
+    .sync-dot.connecting{background:var(--gold);animation:blink .8s infinite}
+    .status-line{display:flex;align-items:center;gap:6px;white-space:nowrap}
+    .status-line .sync-dot{margin-left:4px;margin-top:1px}
+    .sync-label{font-size:12px;color:var(--text3);margin-top:1px}
     @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
     /* setup banner */
     .setup-banner{background:rgba(201,168,76,.08);border-bottom:1px solid rgba(201,168,76,.2);padding:10px 16px;display:flex;align-items:center;gap:10px;cursor:pointer;flex-shrink:0}
@@ -255,10 +260,9 @@
   <div class="topbar">
     <div>
       <div class="topbar-logo">CameraVault</div>
-      <div class="topbar-sub" id="gallery-stats"></div>
+      <div class="status-line"><span class="topbar-sub" id="gallery-stats"></span><span class="sync-dot" id="sync-dot"></span><span class="sync-label" id="sync-label"></span></div>
     </div>
     <div class="topbar-right">
-      <div class="sync-dot" id="sync-dot" title="Sync status"></div>
       <button type="button" class="view-toggle" id="btn-view-toggle"></button>
       <div class="icon-btn" id="btn-settings" title="Settings" aria-label="Settings">☰</div>
     </div>
@@ -435,9 +439,10 @@
         </div>
       </div>
       <div class="field-row">
-        <div class="field"><label>Serial Number</label><input type="text" id="f-serial" placeholder="optional" autocomplete="off" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()" /></div>
+        <div class="field"><label>Serial Number</label><input type="text" id="f-serial" placeholder="optional" autocomplete="off" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase();showSerialWarning()" /></div>
         <div class="field"><label>Est. Value ($)</label><input type="number" id="f-value" placeholder="optional" min="0" autocomplete="off" /></div>
       </div>
+      <div id="serial-warning" style="display:none;font-size:12px;color:var(--gold);margin:-6px 0 14px"></div>
       <div class="field"><label>Lens / Kit</label><input type="text" id="f-lens" placeholder="e.g. 50mm f/1.4 Summilux" autocomplete="off" /></div>
       <div class="field"><label>Lens Mount</label><input type="text" id="f-mount" placeholder="e.g. M39, Nikon F, Canon FD" autocomplete="off" /></div>
       <div class="field"><label>Country of Origin</label><input type="text" id="f-country" placeholder="e.g. Japan, Germany, USA" autocomplete="off" /></div>
@@ -598,10 +603,62 @@ let currentSort = 'added';
 
 // ═══════════════ SYNC DOT ═══════════════
 function setSyncState(state) {
-  const dot = document.getElementById('sync-dot');
-  dot.className = 'sync-dot ' + state;
-  dot.title = { synced:'Synced with cloud', syncing:'Syncing…', error:'Sync error — offline mode', '':'Not connected' }[state] || '';
+  const text = {synced:'Online', syncing:'Syncing…', connecting:'Connecting…', offline:'Offline', error:'Sync error', '':'Not connected'}[state] || '';
+  document.getElementById('sync-dot').className = 'sync-dot ' + state;
+  document.getElementById('sync-label').textContent = text;
 }
+
+// ═══════════════ CONNECTION / OFFLINE ═══════════════
+let liveConnected = null;   // Firebase's own connection flag
+let offlineTimer = null;
+let watchingConnection = false;
+
+// "Connecting" for up to 10 seconds, then "Offline" (it switches back by itself)
+function showDisconnected() {
+  clearTimeout(offlineTimer);
+  if (!navigator.onLine) { setSyncState('offline'); return; }
+  setSyncState('connecting');
+  offlineTimer = setTimeout(() => { if (liveConnected !== true) setSyncState('offline'); }, 10000);
+}
+
+function watchConnection() {
+  if (watchingConnection) return;
+  watchingConnection = true;
+  firebaseDb.ref('.info/connected').on('value', snap => {
+    liveConnected = snap.val() !== false;
+    if (!liveConnected) { showDisconnected(); return; }
+    clearTimeout(offlineTimer);
+    setSyncState(isSynced ? 'synced' : 'syncing');
+  });
+}
+window.addEventListener('offline', () => { clearTimeout(offlineTimer); setSyncState('offline'); });
+window.addEventListener('online', () => { if (firebaseDb) setSyncState(liveConnected ? 'synced' : 'connecting'); });
+
+// Offline mode is for viewing: changes need a live, synced connection
+function canEdit() {
+  const ok = navigator.onLine && liveConnected !== false && isSynced;
+  if (!ok) showToast(navigator.onLine && liveConnected !== false ? 'Still syncing. Try again shortly.' : 'Offline: viewing only');
+  return ok;
+}
+
+// Camera details saved on the phone for offline viewing (photos are in PhotoCache)
+const OfflineStore = (() => {
+  const open = () => new Promise((res, rej) => {
+    const req = indexedDB.open('cvault_offline', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('data');
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('data', mode), req = fn(tx.objectStore('data'));
+      tx.oncomplete = () => { db.close(); res(req.result); };
+      tx.onerror = () => { db.close(); rej(tx.error); };
+    });
+  };
+  return { save: list => run('readwrite', s => s.put(list, 'cameras')), load: () => run('readonly', s => s.get('cameras')) };
+})();
 
 // ═══════════════ FIREBASE ═══════════════
 // photosRef points to /photos node
@@ -630,7 +687,8 @@ function connectFirebase(cfg) {
     dbRef      = firebaseDb.ref('cameras');
     photosRef  = firebaseDb.ref('photos');
 
-    setSyncState('syncing');
+    showDisconnected();
+    watchConnection();
     _initialSync = true; // flag first onValue as needing full photo resolution
     dbg('connectFirebase called, _initialSync=true');
     // Always hide setup banner when Firebase connects — handles edge cases
@@ -642,7 +700,11 @@ function connectFirebase(cfg) {
     // without this, /photos reads fail silently on mobile Chrome
     // because Firebase security rules require auth != null
     firebase.auth(app).signInAnonymously()
-      .catch(e => { console.warn('Auth skipped:', e.message); dbg('Auth FAILED: '+e.message); })
+      .catch(e => {
+        console.warn('Auth skipped:', e.message); dbg('Auth FAILED: '+e.message);
+        // Started without a signal: connect properly once it returns
+        window.addEventListener('online', () => { dbRef.off(); connectFirebase(cfg); }, { once: true });
+      })
       .finally(() => {
     dbg('Auth finally fired — attaching onValue listener');
 
@@ -692,6 +754,7 @@ function connectFirebase(cfg) {
         dbg('resolved '+resolved.length+' cameras, '+withPhotos+' have photos');
         cameras = resolved;
         saveLocalDB(cameras.map(c => { const {photos,photo,...m}=c; return m; }));
+        OfflineStore.save(cameras.map(c => { const {photos,photo,_photosMissing,...m}=c; return m; })).catch(e => dbg('offline save failed: '+e.message));
         renderGallery();
         setSyncState('synced');
         isSynced = true;
@@ -800,18 +863,34 @@ window.addEventListener('popstate', () => {
 });
 
 // ═══════════════ GALLERY ═══════════════
+// Labels for each sort chip: [first tap, second tap]. Recently Added has one direction only.
+const SORT_LABELS = {
+  make: ['Make A–Z','Make Z–A'], model: ['Model A–Z','Model Z–A'],
+  year: ['Year (Newest)','Year (Oldest)'], condition: ['Condition (Best)','Condition (Worst)'],
+};
+const SORT_IDLE = {make:'Make A–Z', model:'Model A–Z', year:'Year', condition:'Condition'};
+let sortReversed = false;
+
 function sortCameras(list) {
+  if (currentSort === 'added') return list.slice().sort((a,b) => (b.added||0) - (a.added||0));
+  const rank = {Excellent:0,Good:1,Fair:2,Poor:3};
+  const key = {
+    make: c => c.make || null, model: c => c.model || null,
+    year: c => Number(c.year) || null, condition: c => rank[c.condition] ?? null,
+  }[currentSort];
+  const dir = (currentSort === 'year' ? -1 : 1) * (sortReversed ? -1 : 1);
   return list.slice().sort((a, b) => {
-    switch (currentSort) {
-      case 'make':  return (a.make||'').localeCompare(b.make||'');
-      case 'model': return (a.model||'').localeCompare(b.model||'');
-      case 'year':  return (b.year||0) - (a.year||0);
-      case 'condition': {
-        const o = {Excellent:0,Good:1,Fair:2,Poor:3};
-        return (o[a.condition]??9) - (o[b.condition]??9);
-      }
-      default: return (b.added||0) - (a.added||0);
-    }
+    const x = key(a), y = key(b);
+    if (x === null || y === null) return (x === null) - (y === null); // blanks stay at the end
+    return dir * (typeof x === 'string' ? x.localeCompare(y) : x - y);
+  });
+}
+
+function updateSortChips() {
+  document.querySelectorAll('.sort-chip').forEach(chip => {
+    const k = chip.dataset.sort, active = k === currentSort;
+    chip.classList.toggle('active', active);
+    if (SORT_LABELS[k]) chip.textContent = active ? SORT_LABELS[k][sortReversed ? 1 : 0] : SORT_IDLE[k];
   });
 }
 
@@ -1023,6 +1102,7 @@ function initDetailSwipe(photos) {
 async function editCamera(id) {
   const cam = cameras.find(c => c.id === id);
   if (!cam) return;
+  if (!canEdit()) return;
   if (!await ensurePhotos(cam)) { showToast("Couldn't load photos. Try again."); return; }
   editingId = id; currentTranscript='';
   currentPhotos = (cam.photos && cam.photos.length) ? [...cam.photos] : (cam.photo ? [cam.photo] : []);
@@ -1037,10 +1117,12 @@ async function editCamera(id) {
   updatePhotoZone();
   resetTranscriptUI();
   updateVoiceModeBadge();
+  showSerialWarning();
   showScreen('screen-add');
 }
 
 function deleteCamera(id) {
+  if (!canEdit()) return;
   if (!confirm('Delete this camera from your collection?')) return;
   cameras = cameras.filter(c => c.id !== id);
   saveLocalDB(cameras);
@@ -1052,17 +1134,38 @@ function deleteCamera(id) {
 
 // ═══════════════ SAVE ═══════════════
 function openAdd() {
+  if (!navigator.onLine || (firebaseDb && liveConnected === false && document.getElementById('sync-dot').classList.contains('offline'))) { showToast('Offline: viewing only'); return; }
   editingId = null; currentPhotos = []; currentPhotoIndex = 0; currentTranscript = '';
   document.getElementById('add-title').textContent = 'Add Camera';
   ['make','model','year','serial','value','lens','mount','country','notes'].forEach(k => document.getElementById('f-'+k).value='');
   ['condition','format','type'].forEach(k => document.getElementById('f-'+k).value='');
   updatePhotoZone(); resetTranscriptUI(); stopRecording();
+  showSerialWarning();
   updateVoiceModeBadge();
   initDropdowns('','');
   showScreen('screen-add');
 }
 
 let _savingCamera = false;
+
+// Serial numbers compare without spaces, dashes or capitals. Placeholders are ignored.
+function normSerial(v) {
+  const n = String(v || '').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return ['', 'NA', 'NONE', 'UNKNOWN', 'NOSERIAL'].includes(n) || /^0+$/.test(n) ? '' : n;
+}
+function serialMatches() {
+  const n = normSerial(document.getElementById('f-serial').value);
+  if (!n) return [];
+  // An unchanged serial on an existing camera is not flagged again
+  if (editingId && normSerial(cameras.find(c => c.id === editingId)?.serial) === n) return [];
+  return cameras.filter(c => c.id !== editingId && normSerial(c.serial) === n);
+}
+const describeCamera = c => [c.make, c.model].filter(Boolean).join(' ') + (c.sold ? ' (sold)' : '');
+function showSerialWarning() {
+  const el = document.getElementById('serial-warning'), found = serialMatches();
+  el.style.display = found.length ? 'block' : 'none';
+  el.textContent = found.length ? '⚠ Serial already used by: ' + found.map(describeCamera).join(', ') : '';
+}
 
 async function saveCamera() {
   if (_savingCamera) return;
@@ -1096,13 +1199,16 @@ async function saveCamera() {
 
   delete cam._photosMissing;
 
+  const same = serialMatches();
+  if (same.length && !confirm(`Serial ${cam.serial} is already used by:\n${same.map(describeCamera).join('\n')}\n\nSave anyway?`)) return;
+
   _savingCamera = true;
   const saveBtn = document.querySelector('.save-btn');
   const origLabel = saveBtn ? saveBtn.textContent : '';
   if (saveBtn) { saveBtn.textContent = 'Saving…'; saveBtn.style.opacity = '0.6'; saveBtn.style.pointerEvents = 'none'; }
 
   try {
-    if (!dbRef || !isSynced) {
+    if (!dbRef || !isSynced || !navigator.onLine || liveConnected === false) {
       showToast('⚠️ Not connected to database. Check your network and try again.');
       return;
     }
@@ -1612,6 +1718,7 @@ function handleCustomOption(sel, listKey) {
 
 // ═══════════════ PIN LOCK ═══════════════
 const PIN_SESSION_KEY = 'cv_pin_session';
+const PIN_HASH_KEY = 'cv_pin_hash';   // lets the PIN work without a signal
 let lockEntry = '';
 let firebaseAuth = null;
 
@@ -1644,30 +1751,44 @@ async function submitPin() {
     unlockApp(); return;
   }
   const entered = await hashPin(lockEntry);
+  const savedPin = localStorage.getItem(PIN_HASH_KEY);
+  const wrongPin = () => {
+    lockEntry = '';
+    updateLockDots();
+    const err = document.getElementById('lock-error');
+    err.classList.add('show');
+    setTimeout(() => err.classList.remove('show'), 1800);
+  };
+  const unlockOffline = () => {
+    if (!savedPin) { showToast('Connect once to use your PIN offline'); lockEntry = ''; updateLockDots(); return; }
+    if (entered !== savedPin) { wrongPin(); return; }
+    sessionStorage.setItem(PIN_SESSION_KEY, '1');
+    unlockApp();
+  };
+  if (!navigator.onLine) { unlockOffline(); return; }
   try {
     // Use the already-initialized app instance
     let app;
     try { app = firebase.app(); } catch { app = firebase.initializeApp(cfg); }
     const db = firebase.database(app);
-    const snap = await db.ref('pin').get();
+    const snap = await Promise.race([db.ref('pin').get(), new Promise((_, rej) => setTimeout(() => rej(new Error('No connection')), 6000))]);
     const stored = snap.val();
     if (!stored) {
       await db.ref('pin').set(entered);
+      localStorage.setItem(PIN_HASH_KEY, entered);
       await signInAnon();
       showToast('PIN set! You are now logged in.');
       unlockApp(); return;
     }
+    localStorage.setItem(PIN_HASH_KEY, stored);
     if (entered === stored) {
       await signInAnon();
       unlockApp();
     } else {
-      lockEntry = '';
-      updateLockDots();
-      const err = document.getElementById('lock-error');
-      err.classList.add('show');
-      setTimeout(() => err.classList.remove('show'), 1800);
+      wrongPin();
     }
   } catch(e) {
+    if (savedPin) { unlockOffline(); return; }
     showToast('Error checking PIN: ' + e.message);
     lockEntry = ''; updateLockDots();
   }
@@ -1685,20 +1806,16 @@ async function signInAnon() {
 // Pre-load cached photos from IndexedDB before Firebase connects
 async function preloadFromCache() {
   try {
-    const ids = await PhotoCache.allIds();
-    dbg('preloadFromCache: '+ids.length+' IDs in IndexedDB');
-    if (!ids.length) return;
-    const entries = await Promise.all(ids.map(id => PhotoCache.get(id)));
-    const withFull = entries.filter(e=>e&&e._full).length;
-    const withPhotos = entries.filter(e=>e&&(e.photos?.length||e.photo)).length;
-    dbg('cache entries: '+withFull+' have _full, '+withPhotos+' have photos');
-    // Only use entries that have both full metadata AND actual photos
-    const valid = entries.filter(e => e && e._full && (e.photos?.length || e.photo));
-    dbg('valid entries for preload: '+valid.length+' (need >'+(entries.length*0.5)+')');
-    if (!valid.length) { dbg('preload: no valid entries, skipping'); return; }
-    if (valid.length < ids.length * 0.5) { dbg('preload: not enough valid entries, skipping'); return; }
-    cameras = valid.map(entry => ({...entry._full, photos: entry.photos||[], photo: entry.photo||null}));
-    dbg('preload: rendered '+cameras.length+' cameras from cache');
+    const saved = (await OfflineStore.load().catch(() => null)) || loadLocalDB();
+    if (!saved.length) return;
+    cameras = await Promise.all(saved.map(async meta => {
+      const hit = await PhotoCache.get(meta.id).catch(() => null);
+      if (!hit) return { ...meta };   // no photo keys: fetched again before any edit
+      const photos = hit.photos || [], photo = hit.photo || null;
+      // An older cached photo is fine to look at, but must be re-fetched before editing
+      return hit.updated === meta.updated ? { ...meta, photos, photo } : { ...meta, photos, photo, _photosMissing: true };
+    }));
+    dbg('preload: '+cameras.length+' cameras from this phone');
     renderGallery();
   } catch(e) {
     dbg('preload ERROR: '+e.message);
@@ -1721,8 +1838,8 @@ async function unlockApp() {
     await preloadFromCache();
 
     // If cache gave us cameras with photos, hide loading screen immediately
-    const cacheHasPhotos = cameras.some(c => c.photos?.length || c.photo);
-    if (cacheHasPhotos) {
+    if (cameras.length || !navigator.onLine) {
+      renderGallery();
       document.getElementById('screen-loading').style.display = 'none';
     }
 
@@ -1749,6 +1866,10 @@ function seedDemoData() {
 }
 
 // ═══════════════ INIT ═══════════════
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline support unavailable:', e.message));
+  navigator.storage?.persist?.();   // ask Android not to clear saved photos
+}
 // Wire up connect button
 document.querySelector('.connect-btn').onclick=connectFirebaseFromSetup;
 
@@ -1783,9 +1904,11 @@ document.getElementById('btn-view-toggle').onclick = function() {
 document.getElementById('sort-bar').addEventListener('click', function(e) {
   const chip = e.target.closest('.sort-chip');
   if (!chip) return;
-  currentSort = chip.dataset.sort;
-  document.querySelectorAll('.sort-chip').forEach(c => c.classList.remove('active'));
-  chip.classList.add('active');
+  const next = chip.dataset.sort;
+  // Tapping the active sort flips it; choosing another starts in its normal direction
+  sortReversed = next === currentSort && next !== 'added' ? !sortReversed : false;
+  currentSort = next;
+  updateSortChips();
   renderGallery();
 });
 
