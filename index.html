@@ -1605,8 +1605,16 @@ function resetTranscriptUI() {
 // ═══════════════ SEARCH ═══════════════
 const searchInput = document.getElementById('search-input');
 const searchClear = document.getElementById('search-clear');
-searchInput.addEventListener('input',()=>{ searchClear.style.display = searchInput.value ? 'block' : 'none'; renderGallery(); });
-searchClear.addEventListener('click',()=>{ searchInput.value=''; searchClear.style.display='none'; renderGallery(); searchInput.focus(); });
+// Wait for a pause in typing before searching, so the letters show up right away
+const SEARCH_DELAY_MS = 250;
+let searchTimer = null;
+searchInput.addEventListener('input',()=>{
+  searchClear.style.display = searchInput.value ? 'block' : 'none';
+  document.getElementById('gallery-stats').textContent = 'Searching…';
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => renderGallery(), SEARCH_DELAY_MS);
+});
+searchClear.addEventListener('click',()=>{ clearTimeout(searchTimer); searchInput.value=''; searchClear.style.display='none'; renderGallery(); searchInput.focus(); });
 
 // ═══════════════ EXPORT CSV ═══════════════
 // Every stored field goes in the CSV, including ones added later. Only the image data is left out.
